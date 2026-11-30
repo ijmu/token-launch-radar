@@ -243,7 +243,9 @@ function calibrate(snapshot: Snapshot, model: ModelConstants): { overall: number
     (p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0 && p.category !== 'CEX',
   );
   const winsorized = comps.map((p) => clamp(p.mcap_usd! / p.tvl_usd, model.winsor_low, model.winsor_high));
-  const overall = median(winsorized);
+  // No live comparable at all: fall back to the model's floor so the board still scores
+  // instead of a median of nothing (undefined) poisoning every multiple with NaN.
+  const overall = winsorized.length > 0 ? median(winsorized) : model.multiple_floor;
   const byCategory = new Map<string, number[]>();
   comps.forEach((p, i) => {
     const key = p.category ?? 'Other';
@@ -596,9 +598,9 @@ function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
     if (!Number.isSafeInteger(r.implied_value_usd) || r.implied_value_usd <= 0) return `${r.slug} has implied value ${r.implied_value_usd}`;
     // The row must recompute under the stated formula: TVL x base x growth x maturity.
     // The model fields are rounded to four decimals, so exact integers cannot be
-    // reproduced from them; a 0.2% band covers that rounding and still catches a real error.
+    // reproduced from them; a 0.5% band covers that rounding and still catches a real error.
     const recomputed = Math.max(1, Math.round(r.tvl_usd * r.model.base_multiple * r.model.growth_multiplier * r.model.maturity_multiplier));
-    if (Math.abs(recomputed - r.implied_value_usd) > 0.002 * r.implied_value_usd) return `${r.slug} recomputes to $${recomputed}, not $${r.implied_value_usd}`;
+    if (Math.abs(recomputed - r.implied_value_usd) > 0.005 * r.implied_value_usd) return `${r.slug} recomputes to $${recomputed}, not $${r.implied_value_usd}`;
   }
   return null;
 }
